@@ -1,0 +1,357 @@
+% ---------------------------------------------------------------------------
+% Draft "Our Solution" section for the 6.1850 final report.
+% It replaces both Section 3 ("Proposed Contribution") and Section 4
+% ("Proposed Computation"). The evaluation section that follows it should
+% carry the label sec:evaluation, which this section refers to.
+% Citations are written as bracketed numbers that match the current reference
+% list; swap them for \cite{...} keys from the .bib file.
+% ---------------------------------------------------------------------------
+
+\section{Our Solution: BeaverDam}
+\label{sec:solution}
+
+BeaverDam helps MIT students find other students whose weekly routines overlap
+with theirs, even when they choose to hide parts of those routines. The
+motivation is friendship. Students who sit in the same lectures, study in the
+same library, or lift at the same gym hour are well placed to become study
+partners or friends, yet they often never speak. BeaverDam's job is narrower
+than recommending friends, however. It finds people whose routines resemble a
+student's own and leaves the decision to connect to the students themselves.
+Because routines reveal where a student is and when, privacy shapes almost every
+part of the design. We therefore describe what the system does
+(Section~\ref{sec:overview}) before turning to the privacy risks it must manage
+(Section~\ref{sec:threats}), the modules that implement it
+(Section~\ref{sec:modules}), how it completes its primary actions
+(Section~\ref{sec:actions}), the reasoning behind its main design choices
+(Section~\ref{sec:decisions}), and the prototype we have built
+(Section~\ref{sec:prototype}). Figure~1 shows the full design.
+
+\subsection{What BeaverDam Does}
+\label{sec:overview}
+
+The input to BeaverDam is each student's weekly routine, meaning the places they
+go and when they go there. A student enters their classes, meals, study blocks,
+and activities in the app, and the phone's location tracking confirms where they
+actually are. Each place belongs to one of five categories, namely academic,
+study, dining, gym, or leisure. The system represents a week as a set of
+\emph{slots}, where a slot is one venue in one hour of the week, such as the
+Hayden Library reading room on Monday from 19:00 to 20:00. Two students have
+similar routines when they visit many of the same slots.
+
+The output is a short list of other students. For each one, the student sees a
+broad label (a strong, moderate, or weak match), the categories in which their
+routines overlap, and whatever profile details that person chose to show, such
+as their major and hobbies. The list never shows where or when the overlap
+happens. If both students choose to connect, BeaverDam opens a message thread
+between them, and from that point the system's role is over.
+
+The following example shows how BeaverDam works and why privacy complicates it.
+Maya, Jordan, and Riley are three students. Maya and Riley share everything with
+BeaverDam except leisure, while Jordan also keeps meals private. Maya and Jordan
+take two of the same lectures and spend Monday evenings in the same library, so
+they share six slots. Maya and Riley share eight slots, which are spread across
+one lecture and several lunches at the same dining hall. Jordan is the better
+match for Maya in every category Jordan agreed to share, so BeaverDam should rank
+Jordan first. A naive matcher instead treats Jordan's hidden meals as meals
+Jordan never ate, which makes Jordan look less similar to Maya than Riley does,
+and so it ranks Riley first. In other words, the naive matcher penalizes Jordan
+for choosing privacy. Section~\ref{sec:matching} works through the numbers for
+this example and shows how BeaverDam's matcher avoids the penalty.
+
+\subsection{Privacy Risks and Commitments}
+\label{sec:threats}
+
+A routine-matching system has to know a great deal about where students go,
+which makes it a tempting target. We assume that the BeaverDam server runs the
+matching computation honestly on the data it receives, but we never trust it
+with anything a student has withheld. The adversary we design against is another
+student, or a small group of students, who can create accounts, edit their own
+routines, and observe their own recommendations, possibly many times. For
+example, an attacker who wants to learn whether Jordan studies in a particular
+library could add that library to their own routine and watch whether Jordan's
+match label changes. Under this model, disclosed data can leak only through what
+the system displays, and withheld data can leak only if it can be predicted from
+what was disclosed. Section~\ref{sec:evaluation} measures both risks.
+
+The design rests on three commitments. First, data that a student withholds
+never leaves their device, so the server cannot leak, infer from, or be compelled
+to release what it never receives. Second, the matcher treats a withheld category
+as unknown rather than as evidence that the student never goes there, so that
+choosing privacy, as Jordan did, does not make a student look like a poor match.
+Third, the system reveals as little as possible in its outputs, because
+recommendations themselves are the main channel through which an attacker could
+learn about another student's routine. These commitments correspond to two
+choices that existing privacy-aware recommenders leave unexamined, which are what
+categories of activity a student may withhold and how precisely the system
+reveals its matches.
+
+\subsection{System Modules}
+\label{sec:modules}
+
+The system has three parts, which Figure~1 shows as the account setup, the
+student's device, and the BeaverDam server.
+
+\paragraph{Account setup.} A student joins by verifying their MIT affiliation
+through MIT authentication. The server then confirms that they are eligible and
+issues a verified account with a stable user ID. Tying each account to an MIT
+identity is a privacy mechanism as well as an administrative one, because it
+limits how many accounts a single attacker can control and therefore bounds
+Sybil-style probing, in which an attacker uses many accounts to query the
+system~[10].
+
+\paragraph{The student's device.} The mobile app holds everything that is
+personal and unfiltered. In the \emph{Add Routine} module, a student enters their
+routine. These entries act as labels for the phone's location tracking, so that
+each GPS observation is tagged with the activity it belongs to and therefore with
+its category. In the \emph{Configure Privacy} module, the student chooses what to
+withhold. They can withhold an entire category, withhold individual events, or
+define blind zones by place or time. To make the most common choices easy, the
+app offers four default profiles that form a ladder of increasing privacy. The
+first profile shares every category except leisure, the second also withholds
+dining, the third also withholds the gym, and the fourth shares academic
+locations only. In the example above, Maya and Riley use the first profile and
+Jordan uses the second. The \emph{Privacy Filter} applies these choices on the
+device. The full location trace and the schedule that labels it stay on the
+phone, and only permitted entries are uploaded. The device also hosts
+\emph{Profile Visibility}, where a student decides whether they appear in other
+students' recommendations and to whom, \emph{Your Recommendations}, where they
+see their list, and \emph{My Messages}, where two students who have both chosen
+to connect can arrange to meet.
+
+\paragraph{The BeaverDam server.} The server holds only what each student has
+permitted. Its \emph{Permitted Data Store} keeps each uploaded entry as a
+location, a time block, and a category, together with the list of categories
+that student shares. The \emph{Matcher} scores every pair of students using
+gap-aware matching (Section~\ref{sec:matching}) and produces a ranked list of
+candidates for every student. The \emph{Display Controller} decides what each
+student actually sees. It applies every candidate's visibility settings,
+replaces exact scores with broad match labels, randomizes the order within each
+label, and shows only non-location information about each candidate.
+
+\subsection{How BeaverDam Completes Its Primary Actions}
+\label{sec:actions}
+
+\paragraph{Recording a routine.} As a student goes about their week, the phone
+records location observations and labels each one with the routine entry it falls
+in. Before anything is uploaded, the privacy filter removes every observation in
+a withheld category, every withheld event, and every observation inside a blind
+zone. The remaining entries are uploaded and stored as slots, and each slot $s$
+belongs to exactly one category $\kappa(s)$. We let $C_u$ denote the categories
+student $u$ shares and $A_u$ the slots $u$ visited within them.
+
+\paragraph{Computing recommendations.}
+\label{sec:matching}
+The matcher scores every pair of students, using only data both have permitted.
+The naive approach, which we call the \emph{overlap reference}, compares the two
+students' full disclosed routines using the Jaccard overlap, which is the number
+of slots they share divided by the number of slots either of them visited. In
+our example, Maya has 15 disclosed slots, of which 10 are classes and study and
+5 are meals. Jordan has 10 disclosed slots, and they share 6, so their overlap is
+$6 / (15 + 10 - 6) = 0.32$. Riley also has 15 slots and shares 8 with Maya,
+giving $8 / (15 + 15 - 8) = 0.36$. Maya's five meal slots count against Jordan
+only because Jordan keeps meals private, and as a result the overlap reference
+ranks Riley first.
+
+\emph{Gap-aware matching} instead compares two students only on the categories
+that both of them share. The comparable slots for a pair are
+$\Omega_{uv} = \{ s : \kappa(s) \in C_u \cap C_v \}$, and the similarity is the
+Jaccard overlap restricted to those slots,
+\[
+  J_{uv} = \frac{|A_u \cap A_v \cap \Omega_{uv}|}{|(A_u \cup A_v) \cap \Omega_{uv}|},
+  \qquad n_{uv} = |(A_u \cup A_v) \cap \Omega_{uv}|,
+\]
+where $n_{uv}$ measures how much comparable evidence the pair has. For Maya and
+Jordan, $\Omega_{uv}$ excludes dining, which leaves 10 slots for each of them, so
+their similarity rises to $6 / (10 + 10 - 6) = 0.43$. Riley shares the same
+categories as Maya, so Riley's score is unchanged at 0.36, and Jordan now
+correctly ranks first. (For simplicity, the example leaves out the two
+refinements introduced below.) The method also has three properties that matter
+for privacy. It never estimates withheld values, because it does not rescale
+similarity to the full routine as the partial distance strategy does~[9]. It does
+not treat two students hiding the same category as similar, because
+privacy-driven gaps are not missing at random~[17]. Finally, it gives exactly the
+same score, zero, to a pair with no shared categories as to a pair with no
+overlap, so a score cannot reveal which categories someone withholds.
+
+While implementing the matcher, we found that restricting comparisons to
+$\Omega_{uv}$ creates a second problem, which is that scores computed over
+different category sets are not on a common scale. Students attend many of the
+same lecture halls, so overlap computed over academic slots alone averages about
+0.33 in our simulated data, whereas overlap computed across all categories
+averages about 0.12. Without a correction, students who share only academic
+locations appear to be unusually good matches for everyone. In one configuration
+they filled 77\% of the lists of students who shared more, although they made up
+only 25\% of the population. This is a serious flaw, because it fills
+recommendation lists with classmates whose only similarity is a large lecture.
+We therefore calibrate each score against the population. For a set of
+categories $M$, let $\mu(M)$ be the mean Jaccard overlap restricted to $M$, taken
+over all pairs of students who both share every category in $M$. The final score
+is
+\[
+  \mathrm{score}_{uv} = \frac{J_{uv}}{\mu(C_u \cap C_v)} \cdot
+  \frac{\min(n_{uv}, \tau)}{\tau}.
+\]
+The first factor asks how much more similar two students are than a typical pair
+compared on the same categories. The second factor down-weights similarities that
+rest on only a few slots~[12], with $\tau$ tuned on held-out data. Because
+$\mu(M)$ is an aggregate over the whole population, it reveals nothing about any
+individual, and the calibrated score keeps all three privacy properties above.
+Calibration works as intended. On our base dataset, the calibrated matcher's
+lists keep 52\% of the students each student would have been shown under full
+information, compared with 44\% without calibration, and recall is essentially
+unchanged. Each student's recommendations are the $k = 10$ highest-scoring
+students, excluding existing friends and anyone whose visibility settings
+exclude them, and ties are broken at random so that the ordering of user IDs
+cannot influence results.
+
+\paragraph{Showing recommendations.} A precise score is useful to an attacker who
+edits their own routine and watches how their recommendations change, in the same
+way that exact distances on dating apps let attackers locate other users~[7]. We
+considered two output policies. Under an \emph{exact} policy, a student would see
+an ordered list with scores. Under the \emph{category} policy that BeaverDam
+adopts, Maya would see Jordan listed as a strong match on ``classes'' and ``study
+blocks,'' but never which classes, which library, or which evenings. The broad
+labels are determined by cutoffs $\theta_1 < \theta_2$. Candidates are shown in
+random order within each label, and the controller adds a small amount of random
+jitter to scores before applying the cutoffs, so that repeated queries do not
+give a prober a clean signal from which to reconstruct the underlying data. We
+keep the exact policy only as a point of comparison, to measure how much the
+coarser output actually limits an attacker.
+
+\paragraph{Connecting.} A student who sees a recommendation can choose to
+connect. Only when both students choose to connect does BeaverDam open a message
+thread between them, which they can use to meet in person or exchange contact
+details. Recommendations alone never reveal anything beyond the profile fields a
+student chose to display.
+
+\paragraph{Changing privacy settings.} A student can change what they share at
+any time. When they withhold something they previously shared, the device sends
+the new filter and the server deletes every stored entry the filter now excludes.
+The server then recomputes the affected matches. Only that student's row and
+column of the score matrix change, together with the population baselines
+$\mu(M)$, which move only slightly when one student changes. Recomputation can
+either happen immediately or be batched every $D$ days. Batching limits how
+quickly an attacker can observe the effect of a probe, at the cost of
+recommendations that are slightly stale, so we treat the batching interval as a
+tunable parameter.
+
+\subsection{Design Decisions}
+\label{sec:decisions}
+
+We filter on the device rather than protecting data on the server. Server-side
+mechanisms such as differential privacy~[11, 23] protect data that the server
+already holds, so they depend on the server being configured correctly and on the
+privacy budget being chosen well. Filtering on the device gives a simpler and
+stronger guarantee for withheld categories, which is that they are never
+collected. It does not protect disclosed data from inference, which is why the
+outputs are coarse and why we evaluate how well withheld routines can still be
+predicted from disclosed ones. Our prototype also suggests that differential
+privacy would be costly at this scale. When we added noise at
+$\varepsilon = 1$ to the PAIRS-style baseline described in
+Section~\ref{sec:prototype}, its recommendations became no better than random.
+
+We let students withhold whole categories of activity rather than perturbing
+locations, because people decide what to share according to context~[1, 20].
+Jordan is happy to be matched on classes but not on meals, and blurring the
+coordinates of a dining hall does not express that preference. Category-level
+choices also map directly onto the gap-aware comparison. Finer controls, such as
+withholding a single event or setting a blind zone, are available to students,
+but the matcher cannot tell a withheld event from an event that never happened.
+Those choices are therefore treated as absences and lower similarity slightly,
+so the three guarantees above apply only to category-level withholding.
+
+We chose to calibrate scores against population baselines instead of imputing
+missing categories, because imputation would amount to predicting a student's
+withheld routine, which is precisely the inference the system is meant to avoid.
+
+Finally, we decided not to reward repeated routines, even though they are the
+strongest matching signal we found. Two students who eat lunch at the same
+dining hall at noon on three different days have more in common than two who
+coincide once, and a variant of our matcher that counts such repetitions finds
+more friends whenever students share the categories where routines happen. When
+every student uses the first profile, it raises recall on our most
+routine-driven dataset from 0.19 to 0.25, which is the largest improvement we
+observed. With a realistic mix of profiles, however, its overall gain almost
+disappears, because a routine counts only when both students share its category,
+and what remains of the gain goes to the students who share the most. The recall
+gap between students using the first profile and academic-only students grows
+to 0.08, compared with 0.04 for plain gap-aware matching, which makes it as large
+as the naive matcher's gap. Adopting this variant would therefore mean that the
+students who choose the most privacy get the worst recommendations, which is
+exactly what our second commitment rules out. We regard this as a real
+limitation of privacy-preserving routine matching rather than a flaw of one
+algorithm, because the information most useful for matching is the information
+cautious students choose to withhold.
+
+\subsection{Prototype Implementation}
+\label{sec:prototype}
+
+We have implemented the server-side core of BeaverDam as a Python prototype. It
+consists of the privacy filter, which removes withheld categories before any
+algorithm sees the data, the slot representation, the gap-aware matcher with and
+without population calibration, and top-$k$ selection. For comparison, the
+prototype also includes two baselines, both of which treat a withheld slot as an
+unvisited one. The first is the overlap reference. The second reimplements the
+core of PAIRS~[23], which has no public implementation. It counts how often two
+students were at each venue in the same hour and scores the pair by the
+diversity of venues where they meet and by how often they meet, with meetings at
+crowded venues weighted down and meetings outside weekday working hours weighted
+up. It can optionally add Laplace noise for differential privacy. Because our
+check-ins already name a venue, we use the fixed campus venues in place of the
+location clusters that PAIRS derives from raw geotagged posts, and we document
+this and the remaining departures from the original in the code. Our
+reimplementation of MDyGSI~[8] is not yet complete.
+
+The prototype also includes two experimental variants of the matcher. The first
+borrows PAIRS's diversity term but counts only meetings in categories both
+students share, so it keeps the three guarantees. It is the most reliable method
+we tested, because it is the only one that clearly outperforms the overlap
+reference on all four of our datasets. Its gain over plain gap-aware matching is
+small, however, at most about 0.01 in recall and only where shared routines are
+weak, so we treat it as a candidate refinement rather than part of the core
+design. The second variant rewards repeated routines, and
+Section~\ref{sec:decisions} explains why we do not adopt it.
+
+Because no real campus mobility data is available to us, the prototype runs on
+synthetic data. The base dataset describes 100 students over one week, with 30
+campus venues across the five categories, a friendship graph of 239 ties, and
+GPS check-ins recorded every 15 minutes. The prototype discards the check-ins
+flagged as physically implausible, such as visits outside a venue's opening
+hours. In this base dataset, friends turned out to overlap no more than strangers
+in any category. This is a limitation of the data rather than of the matchers,
+but it means that no method could find friends there by matching routines. We
+therefore built a generator that gives a chosen fraction of friend pairs a
+shared routine, in which the two friends repeat a meal or a study block together
+at the same venue and time on two or three days of the week. These are exactly
+the people BeaverDam should help students find. Classes are never moved, and any
+other visit that would clash with the new routine is removed. We used the
+generator to produce three variants in which 25\%, 50\%, and 75\% of friend
+pairs are targeted, which lets us measure how each matcher responds as the link
+between friendship and routine strengthens. Until our survey results are
+incorporated, students are assigned the four default disclosure profiles
+described in Section~\ref{sec:modules}. Because the data has no dorm category,
+leisure takes the role that dorms played in our original profile design.
+
+Readers should expect low absolute numbers in Section~\ref{sec:evaluation}, and
+the reason lies in the data rather than in the matchers. Even with full
+information and on the most routine-driven dataset, a friend with a planted
+routine appears in the top ten only about a quarter of the time. That happens
+because strangers who attend the same classes and eat in the same dining halls
+share almost as many slots as friends do, with a median of 10 against 13. The
+comparisons between methods are therefore more informative than any single
+number. With only 100 students, many differences between similar methods are
+too small to be certain, and we report only those that hold up when the set of
+students is resampled.
+
+The test suite checks each of the three privacy properties directly, and it also
+checks the vectorized matcher against a slow, literal implementation of the
+formulas above. Scoring every pair of students takes about one millisecond for our
+100-student dataset and under one second for a synthetic population of 2{,}000.
+Recomputing a single student's matches after a settings change takes a few
+milliseconds at that scale, which is fast enough to refresh matches whenever a
+student changes their mind.
+
+The account setup, the mobile app, the messaging module, and the display
+controller's labels and jitter are designed but not yet implemented.
+Section~\ref{sec:evaluation} describes how we evaluate the prototype's
+recommendation quality and its resistance to inference attacks.
