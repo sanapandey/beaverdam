@@ -1,8 +1,12 @@
+import math
+
 import numpy as np
 import pytest
 
 from beaverdam.data import CAT_INDEX, load_checkins, load_slot_data
-from beaverdam.matching import gap_aware_scores, overlap_reference_scores, top_k
+from beaverdam.matching import (gap_aware_diversity, gap_aware_diversity_scores,
+                                gap_aware_repetition, gap_aware_repetition_scores,
+                                gap_aware_scores, overlap_reference_scores, top_k)
 from beaverdam.profiles import PROFILES, disclose, shares_matrix
 
 A, D, G = CAT_INDEX["academic"], CAT_INDEX["dining"], CAT_INDEX["gym"]
@@ -136,3 +140,127 @@ def test_v2_datasets_are_valid_and_nested():
         ids = set(pd.read_csv(base / lvl / "routines.csv")["routine_id"])
         assert prev <= ids
         prev = ids
+
+
+# Four toy slots at four different venues, two academic and two dining.
+VENUE = np.array([0, 1, 2, 3])
+
+
+def _div_scores(X, shares, mix=0.5, normalized=False):
+    return gap_aware_diversity_scores(disclose(X, SLOT_CAT, shares), SLOT_CAT, VENUE, shares,
+                                      2, mix, normalized)
+
+
+def test_diversity_counts_distinct_venues_within_shared_categories():
+    # u and v meet at both academic venues and at one dining venue, but v
+    # withholds dining, so only the two academic venues count.
+    X = np.array([[1, 1, 1, 0], [1, 1, 1, 0]], dtype=bool)
+    S = _shares({"academic", "dining"}, {"academic"})
+    D = gap_aware_diversity(disclose(X, SLOT_CAT, S), SLOT_CAT, VENUE, S)
+    assert D[0, 1] == pytest.approx(2.0)
+    S_both = _shares({"academic", "dining"}, {"academic", "dining"})
+    D_both = gap_aware_diversity(disclose(X, SLOT_CAT, S_both), SLOT_CAT, VENUE, S_both)
+    assert D_both[0, 1] == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("normalized", [False, True])
+def test_diversity_variant_keeps_the_three_guarantees(normalized):
+    S = _shares({"academic", "dining"}, {"academic"}, {"academic", "dining"})
+    X = np.array([[1, 0, 1, 0], [1, 1, 0, 0], [0, 1, 1, 1]], dtype=bool)
+    X_changed = X.copy()
+    X_changed[1, 2:] = [True, True]  # alter only user 1's withheld dining visits
+    np.testing.assert_array_equal(_div_scores(X, S, normalized=normalized),
+                                  _div_scores(X_changed, S, normalized=normalized))
+    # Passing the raw matrix by mistake must still ignore withheld categories.
+    np.testing.assert_array_equal(
+        gap_aware_diversity_scores(X_changed, SLOT_CAT, VENUE, S, 2, 0.5, normalized),
+        _div_scores(X, S, normalized=normalized))
+
+    # Shared withholding: identical hidden dining visits do not create similarity.
+    S2 = _shares({"academic"}, {"academic"}, {"academic"})
+    X2 = np.array([[1, 0, 1, 1], [0, 1, 1, 1], [1, 1, 0, 0]], dtype=bool)
+    assert _div_scores(X2, S2, normalized=normalized)[0, 1] == 0.0
+
+    # No shared categories scores the same as no overlap, namely zero.
+    S3 = _shares({"academic"}, {"dining"}, {"academic"}, {"academic"})
+    X3 = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [1, 1, 0, 0]], dtype=bool)
+    s3 = _div_scores(X3, S3, normalized=normalized)
+    assert s3[0, 1] == s3[0, 2] == 0.0
+    assert s3[0, 3] > 0
+
+
+def test_diversity_mix_endpoints():
+    data = load_slot_data()
+    profiles = list(PROFILES.values())
+    S = shares_matrix([profiles[i % 4] for i in range(data.n_students)])
+    X = disclose(data.X, data.slot_cat, S)
+    G = gap_aware_scores(X, data.slot_cat, S, 16)
+    D = gap_aware_diversity(X, data.slot_cat, data.slot_venue, S)
+    np.testing.assert_allclose(
+        gap_aware_diversity_scores(X, data.slot_cat, data.slot_venue, S, 16, 1.0), G / G.max())
+    np.testing.assert_allclose(
+        gap_aware_diversity_scores(X, data.slot_cat, data.slot_venue, S, 16, 0.0), D / D.max())
+
+
+# For the repetition tests, slots 0 and 1 are the same academic room at 09:00 on
+# Monday and Tuesday, and slots 2 and 3 are the same dining hall at 12:00 on
+# Monday and Tuesday, so each pair of slots is one (venue, hour of day) group.
+REP_VENUE = np.array([0, 0, 1, 1])
+REP_HOUR = np.array([9, 24 + 9, 12, 24 + 12])
+
+
+def _rep_scores(X, shares, mix=0.5):
+    return gap_aware_repetition_scores(disclose(X, SLOT_CAT, shares), SLOT_CAT, REP_VENUE,
+                                       REP_HOUR, shares, 2, mix)
+
+
+def test_repetition_hand_example():
+    # Three students eat at the dining hall at noon on both days and a fourth
+    # eats there on Monday only. Nobody else shares the room at 09:00 twice.
+    venue = np.array([1, 1, 1])
+    hour = np.array([12, 24 + 12, 2 * 24 + 12])
+    cat = np.array([D, D, D])
+    X = np.array([[1, 1, 1], [1, 1, 1], [1, 1, 0], [1, 0, 0]], dtype=bool)
+    S = _shares(*[{"dining"}] * 4)
+    R = gap_aware_repetition(X, cat, venue, hour, S)
+    # Three of the four students were there on at least two days, so the weight is ln(4/3).
+    w = math.log(4 / 3)
+    assert R[0, 1] == pytest.approx(2 * w)  # three shared days, two repeats
+    assert R[0, 2] == pytest.approx(1 * w)  # two shared days, one repeat
+    assert R[0, 3] == 0.0                    # one shared day is a coincidence
+
+
+def test_repetition_variant_keeps_the_three_guarantees():
+    S = _shares({"academic", "dining"}, {"academic"}, {"academic", "dining"}, {"academic"})
+    X = np.array([[1, 1, 1, 1], [1, 1, 0, 0], [0, 1, 1, 1], [1, 0, 0, 0]], dtype=bool)
+    X_changed = X.copy()
+    X_changed[1, 2:] = [True, True]  # alter only user 1's withheld dining visits
+    np.testing.assert_array_equal(_rep_scores(X, S), _rep_scores(X_changed, S))
+    np.testing.assert_array_equal(
+        gap_aware_repetition_scores(X_changed, SLOT_CAT, REP_VENUE, REP_HOUR, S, 2, 0.5),
+        _rep_scores(X, S))
+    assert _rep_scores(X, S)[0, 1] > 0  # they meet in the room on both days
+
+    # Shared withholding: identical hidden dining routines do not create similarity.
+    S2 = _shares({"academic"}, {"academic"}, {"academic"})
+    X2 = np.array([[1, 0, 1, 1], [0, 1, 1, 1], [1, 1, 0, 0]], dtype=bool)
+    assert _rep_scores(X2, S2)[0, 1] == 0.0
+
+    # No shared categories scores the same as no overlap, namely zero.
+    S3 = _shares({"academic"}, {"dining"}, {"academic"}, {"academic"})
+    X3 = np.array([[1, 1, 0, 0], [0, 0, 1, 1], [0, 0, 0, 0], [1, 1, 0, 0]], dtype=bool)
+    s3 = _rep_scores(X3, S3)
+    assert s3[0, 1] == s3[0, 2] == 0.0
+    assert s3[0, 3] > 0
+
+
+def test_repetition_mix_endpoints():
+    data = load_slot_data()
+    profiles = list(PROFILES.values())
+    S = shares_matrix([profiles[i % 4] for i in range(data.n_students)])
+    X = disclose(data.X, data.slot_cat, S)
+    G = gap_aware_scores(X, data.slot_cat, S, 16)
+    R = gap_aware_repetition(X, data.slot_cat, data.slot_venue, data.slot_hour, S)
+    args = (X, data.slot_cat, data.slot_venue, data.slot_hour, S, 16)
+    np.testing.assert_allclose(gap_aware_repetition_scores(*args, 1.0), G / G.max())
+    np.testing.assert_allclose(gap_aware_repetition_scores(*args, 0.0), R / R.max())

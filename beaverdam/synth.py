@@ -157,6 +157,9 @@ def _pings(acts: pd.DataFrame, checkins: pd.DataFrame) -> pd.DataFrame:
 
 
 def build(src: Path, out: Path, fraction: float, seed: int = 0) -> pd.DataFrame:
+    if not (src / "activities_full.csv").exists():
+        raise SystemExit(f"error: {src} has no activities_full.csv, which the generator "
+                         "needs because it edits the clean schedule and re-derives check-ins")
     acts, checkins, edges = _prepare(src)
     dates_by_dow = acts.drop_duplicates("dow").set_index("dow")["date"].to_dict()
     order = np.random.default_rng(seed).permutation(len(edges))
@@ -175,7 +178,8 @@ def build(src: Path, out: Path, fraction: float, seed: int = 0) -> pd.DataFrame:
     acts[act_cols].to_csv(out / "activities_full.csv", index=False)
     _pings(acts, checkins).to_csv(out / "checkins_full.csv", index=False)
     for name in ("students_nodes.csv", "friendships_full.csv", "friendships.graphml"):
-        shutil.copy(src / name, out / name)
+        if (src / name).exists():  # the GraphML copy is optional
+            shutil.copy(src / name, out / name)
     manifest = pd.DataFrame(records)
     manifest.to_csv(out / "routines.csv", index=False)
     return manifest

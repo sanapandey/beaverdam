@@ -16,6 +16,12 @@ them from `prelim/`.
 
 ## Files
 
+Only `students_nodes.csv`, `friendships_full.csv`, and `checkins_full.csv` are
+needed to evaluate a dataset. The top-level README lists their required columns
+under "Evaluating a new dataset", and `python -m beaverdam.evaluate --check
+--datasets <folder>` checks a folder against them. The other files described
+below are optional.
+
 `students_nodes.csv` has a single column, `student_id`, that lists every student.
 
 `friendships_full.csv` has one row per friendship, with columns `student_id_1`

@@ -12,7 +12,8 @@ import numpy as np
 import pytest
 
 from beaverdam.data import DEFAULT_DATA_DIR, load_slot_data
-from beaverdam.matching import (gap_aware_normalized_scores, gap_aware_scores,
+from beaverdam.matching import (gap_aware_diversity, gap_aware_normalized_scores,
+                                gap_aware_repetition, gap_aware_scores,
                                 overlap_reference_scores)
 from beaverdam.profiles import PROFILES, disclose, shares_matrix
 
@@ -77,6 +78,60 @@ def ref_normalized(X, slot_cat, C, tau):
     return out
 
 
+def ref_diversity(X, slot_cat, slot_venue, C, normalized=False):
+    """exp(entropy) of a pair's co-visited slots across (venue, category) groups in Ω_uv."""
+    import math
+    from collections import Counter
+    A = _visible_sets(X, slot_cat, C)
+    n = len(C)
+
+    def div_on(u, v, cats):
+        q = Counter((slot_venue[s], slot_cat[s]) for s in A[u] & A[v] if slot_cat[s] in cats)
+        total = sum(q.values())
+        if not total:
+            return 0.0
+        return math.exp(-sum(c / total * math.log(c / total) for c in q.values()))
+
+    out = np.zeros((n, n))
+    for u, v in combinations(range(n), 2):
+        shared = C[u] & C[v]
+        if not shared:
+            continue
+        d = div_on(u, v, shared)
+        if normalized:
+            eligible = [div_on(a, b, shared) for a, b in combinations(range(n), 2)
+                        if shared <= C[a] and shared <= C[b]]
+            mu = sum(eligible) / len(eligible)
+            d = d / mu if mu > 0 else 0.0
+        out[u, v] = out[v, u] = d
+    return out
+
+
+def ref_repetition(X, slot_cat, slot_venue, slot_hour, C):
+    """Sum over (venue, hour of day, category) groups in Ω_uv of
+    log(N_c / n_g) * max(shared days - 1, 0)."""
+    import math
+    A = _visible_sets(X, slot_cat, C)
+    n = len(C)
+    groups = {}
+    for s in range(len(slot_cat)):
+        groups.setdefault((slot_venue[s], slot_hour[s] % 24, slot_cat[s]), set()).add(s)
+    weight = {}
+    for g, slots in groups.items():
+        sharing = [u for u in range(n) if g[2] in C[u]]
+        repeaters = [u for u in sharing if len(A[u] & slots) >= 2]
+        weight[g] = math.log(len(sharing) / len(repeaters)) if repeaters else 0.0
+    out = np.zeros((n, n))
+    for u, v in combinations(range(n), 2):
+        shared = C[u] & C[v]
+        total = 0.0
+        for g, slots in groups.items():
+            if g[2] in shared:
+                total += weight[g] * max(len(A[u] & A[v] & slots) - 1, 0)
+        out[u, v] = out[v, u] = total
+    return out
+
+
 @pytest.fixture(scope="module", params=DATASETS)
 def mixed(request):
     path = DEFAULT_DATA_DIR.parent / request.param
@@ -110,3 +165,29 @@ def test_normalized_matches_reference(mixed, tau):
     data, C, S, X_disc = mixed
     np.testing.assert_allclose(gap_aware_normalized_scores(X_disc, data.slot_cat, S, tau),
                                ref_normalized(data.X, data.slot_cat, C, tau), atol=1e-9)
+
+
+def test_diversity_matches_reference(mixed):
+    data, C, S, X_disc = mixed
+    np.testing.assert_allclose(
+        gap_aware_diversity(X_disc, data.slot_cat, data.slot_venue, S),
+        ref_diversity(data.X, data.slot_cat, data.slot_venue, C), atol=1e-9)
+
+
+def test_normalized_diversity_matches_reference_on_a_subset(mixed):
+    # The literal normalized version is slow, so it runs on 30 students.
+    data, C, S, X_disc = mixed
+    keep = np.arange(30)
+    S_sub = S[keep]
+    got = gap_aware_diversity(X_disc[keep], data.slot_cat, data.slot_venue, S_sub,
+                              normalized=True)
+    want = ref_diversity(data.X[keep], data.slot_cat, data.slot_venue, [C[i] for i in keep],
+                         normalized=True)
+    np.testing.assert_allclose(got, want, atol=1e-9)
+
+
+def test_repetition_matches_reference(mixed):
+    data, C, S, X_disc = mixed
+    np.testing.assert_allclose(
+        gap_aware_repetition(X_disc, data.slot_cat, data.slot_venue, data.slot_hour, S),
+        ref_repetition(data.X, data.slot_cat, data.slot_venue, data.slot_hour, C), atol=1e-9)
