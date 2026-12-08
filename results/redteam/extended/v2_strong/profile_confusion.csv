@@ -1,0 +1,16 @@
+algorithm,true,guessed,count
+gap_aware,P1_all_but_leisure,P1_all_but_leisure,500
+gap_aware,P2_no_dining,P2_no_dining,397
+gap_aware,P2_no_dining,P3_no_dining_gym,103
+gap_aware,P3_no_dining_gym,P3_no_dining_gym,500
+gap_aware,P4_academic_only,P4_academic_only,500
+gap_aware_normalized,P1_all_but_leisure,P1_all_but_leisure,500
+gap_aware_normalized,P2_no_dining,P2_no_dining,397
+gap_aware_normalized,P2_no_dining,P3_no_dining_gym,103
+gap_aware_normalized,P3_no_dining_gym,P3_no_dining_gym,500
+gap_aware_normalized,P4_academic_only,P4_academic_only,500
+overlap_reference,P1_all_but_leisure,P1_all_but_leisure,500
+overlap_reference,P2_no_dining,P2_no_dining,397
+overlap_reference,P2_no_dining,P3_no_dining_gym,103
+overlap_reference,P3_no_dining_gym,P3_no_dining_gym,500
+overlap_reference,P4_academic_only,P4_academic_only,500

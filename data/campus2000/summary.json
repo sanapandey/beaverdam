@@ -1,0 +1,50 @@
+{
+  "seed": 0,
+  "weeks": 4,
+  "couple_fraction": 0.5,
+  "graph": {
+    "students": 2000,
+    "friendships": 9217,
+    "mean_degree": 9.217,
+    "median_degree": 9.0,
+    "max_degree": 31,
+    "isolated": 11,
+    "avg_clustering": 0.24750718740464556,
+    "gowalla_reference": {
+      "mean_degree": 9.67,
+      "avg_clustering": 0.2367
+    }
+  },
+  "activities": 253234,
+  "activities_per_student_week": 31.65425,
+  "routines": 2524,
+  "category_share": {
+    "dining": 0.44,
+    "academic": 0.33,
+    "study": 0.156,
+    "leisure": 0.048,
+    "gym": 0.025
+  },
+  "slot_overlap_friends_vs_random": {
+    "academic": {
+      "friends": 0.08525250422565352,
+      "random_pairs": 0.055376644157691175
+    },
+    "dining": {
+      "friends": 0.054278541733654116,
+      "random_pairs": 0.031172839046699884
+    },
+    "gym": {
+      "friends": 0.0029473817203013253,
+      "random_pairs": 0.003098439754689755
+    },
+    "leisure": {
+      "friends": 0.06336241242392918,
+      "random_pairs": 0.03220970418470418
+    },
+    "study": {
+      "friends": 0.03527518837723796,
+      "random_pairs": 0.016359395013105977
+    }
+  }
+}

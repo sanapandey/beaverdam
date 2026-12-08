@@ -10,6 +10,7 @@ same friendship graph of 239 undirected edges.
 | `v2_weak/` | This is prelim plus shared routines for 56 friend pairs, out of the 60 targeted (25% of friendships). |
 | `v2_medium/` | This is prelim plus shared routines for 111 of the 120 targeted friend pairs (50%). |
 | `v2_strong/` | This is prelim plus shared routines for 159 of the 179 targeted friend pairs (75%). |
+| `campus2000/` | This is a generated population of 2,000 students over four weeks (see below). Only `students_nodes.csv` and `summary.json` are committed; rebuild the rest with `python -m beaverdam.generate`. |
 
 Do not edit the v2 folders by hand, because `python -m beaverdam.synth` rebuilds
 them from `prelim/`.
@@ -72,3 +73,41 @@ the medium pairs, which are in turn a subset of the strong pairs. Classes and
 planted hangouts are never moved, no visits overlap, and every unchanged visit
 keeps its original pings. `tests/test_matching.py` checks all of these
 properties.
+
+## The generated `campus2000` dataset
+
+`python -m beaverdam.generate --students 2000 --weeks 4` writes `data/campus2000/`
+in about 10 seconds. The CSVs total about 160 MB, so they are not committed.
+The generator is seeded, so the same command always rebuilds the same files.
+It follows the plan in the proposal (Section 9.1):
+
+- Each student has a year, a Course 6 track, a dorm (which sets a home dining
+  hall and a floor of about 30), and 1-3 of 80 clubs. These are listed in
+  `students_attributes.csv`.
+- Each student takes 3-4 subjects from a 44-subject catalog, chosen by year and
+  track with no lecture clashes, plus a recitation section of about 25.
+- Friendships form inside shared settings (floor, clubs, recitation sections,
+  year and track), followed by triadic closure.
+- Half of friend pairs get a shared recurring meal or study block (like the v2
+  datasets); 2,524 could be placed without clashes. About 4% of friend pairs
+  also meet at a planted hangout each week, marked with `shared_event_id`.
+- Every student follows a weekly template with their own adherence probability
+  (0.6 to 0.95). Each week, non-class items are kept, moved by an hour, moved to
+  another venue in the same category, or skipped. Classes are attended 92% of
+  the time.
+- The venues are the 30 prelim venues plus 18 more (lecture halls, libraries,
+  dorm dining halls, a second gym, and club rooms), 48 in all.
+
+| Property | campus2000 | Gowalla (reference) | prelim |
+|---|---:|---:|---:|
+| Students | 2,000 | 196,591 | 100 |
+| Friendships | 9,217 | 950,327 | 239 |
+| Mean degree | 9.2 | 9.7 | 5.0 |
+| Average clustering | 0.25 | 0.24 | 0.19 |
+| Visits per student per week | 31.7 | n/a | 33.4 |
+
+Unlike `prelim`, friends overlap more than random pairs in every category
+except gym, because friendships and routines both come from the same dorms,
+sections and clubs (`summary.json` lists the overlaps). The degree and
+clustering are matched to Gowalla, but nothing else is calibrated against real
+data. This dataset is synthetic and does not model any real student.
